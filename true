@@ -1,113 +1,489 @@
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
 
-local PlantModule = {}
+-- Create RemoteEvents for trade communication
+local TradeEventFolder = Instance.new("Folder")
+TradeEventFolder.Name = "TradeEvents"
+TradeEventFolder.Parent = ReplicatedStorage
 
--- Plant types with their growth times and rewards
-PlantModule.PlantTypes = {
-    Carrot = {
-        growthStages = 4,
-        growthTime = 30,  -- seconds
-        yield = {1, 3}    -- min and max yield
-    },
-    Tomato = {
-        growthStages = 5,
-        growthTime = 45,
-        yield = {1, 2}
-    },
-    Sunflower = {
-        growthStages = 6,
-        growthTime = 60,
-        yield = {1, 1}
-    }
-}
+local RequestTradeEvent = Instance.new("RemoteEvent")
+RequestTradeEvent.Name = "RequestTrade"
+RequestTradeEvent.Parent = TradeEventFolder
 
--- Function to plant a seed
-function PlantModule.PlantSeed(plot, seedType, player)
-    if not PlantModule.PlantTypes[seedType] then return end
+local AcceptTradeEvent = Instance.new("RemoteEvent")
+AcceptTradeEvent.Name = "AcceptTrade"
+AcceptTradeEvent.Parent = TradeEventFolder
+
+local DeclineTradeEvent = Instance.new("RemoteEvent")
+DeclineTradeEvent.Name = "DeclineTrade"
+DeclineTradeEvent.Parent = TradeEventFolder
+
+local UpdateTradeEvent = Instance.new("RemoteEvent")
+UpdateTradeEvent.Name = "UpdateTrade"
+UpdateTradeEvent.Parent = TradeEventFolder
+
+local ConfirmTradeEvent = Instance.new("RemoteEvent")
+ConfirmTradeEvent.Name = "ConfirmTrade"
+ConfirmTradeEvent.Parent = TradeEventFolder
+
+-- Trade GUI creation function
+local function CreateTradeGUI(player)
+    -- Main trade frame
+    local TradeGUI = Instance.new("ScreenGui")
+    TradeGUI.Name = "TradeGUI"
+    TradeGUI.ResetOnSpawn = false
     
-    local plantData = PlantModule.PlantTypes[seedType]
-    local plotModel = Instance.new("Model")
-    plotModel.Name = "GrowingPlant"
+    local MainFrame = Instance.new("Frame")
+    MainFrame.Name = "MainFrame"
+    MainFrame.Size = UDim2.new(0, 500, 0, 300)
+    MainFrame.Position = UDim2.new(0.5, -250, 0.5, -150)
+    MainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+    MainFrame.BackgroundColor3 = Color3.fromRGB(40, 100, 40)
+    MainFrame.BorderSizePixel = 0
+    MainFrame.Visible = false
+    MainFrame.Parent = TradeGUI
     
-    local currentStage = Instance.new("IntValue")
-    currentStage.Name = "CurrentStage"
-    currentStage.Value = 1
-    currentStage.Parent = plotModel
+    -- Title
+    local Title = Instance.new("TextLabel")
+    Title.Name = "Title"
+    Title.Size = UDim2.new(1, 0, 0, 30)
+    Title.Position = UDim2.new(0, 0, 0, 0)
+    Title.BackgroundColor3 = Color3.fromRGB(30, 80, 30)
+    Title.BorderSizePixel = 0
+    Title.Text = "Garden Item Trade"
+    Title.TextColor3 = Color3.new(1, 1, 1)
+    Title.Font = Enum.Font.GothamBold
+    Title.TextSize = 20
+    Title.Parent = MainFrame
     
-    local plantType = Instance.new("StringValue")
-    plantType.Name = "PlantType"
-    plantType.Value = seedType
-    plantType.Parent = plotModel
+    -- Player selection section
+    local PlayerSelection = Instance.new("Frame")
+    PlayerSelection.Name = "PlayerSelection"
+    PlayerSelection.Size = UDim2.new(1, 0, 0, 200)
+    PlayerSelection.Position = UDim2.new(0, 0, 0, 35)
+    PlayerSelection.BackgroundTransparency = 1
+    PlayerSelection.Parent = MainFrame
     
-    -- Clone the seedling model
-    local seedling = ReplicatedStorage.PlantAssets:FindFirstChild(seedType.."Seedling")
-    if seedling then
-        seedling:Clone().Parent = plotModel
+    local PlayerListLabel = Instance.new("TextLabel")
+    PlayerListLabel.Name = "PlayerListLabel"
+    PlayerListLabel.Size = UDim2.new(1, 0, 0, 20)
+    PlayerListLabel.Position = UDim2.new(0, 0, 0, 0)
+    PlayerListLabel.BackgroundTransparency = 1
+    PlayerListLabel.Text = "Select a Player to Trade With:"
+    PlayerListLabel.TextColor3 = Color3.new(1, 1, 1)
+    PlayerListLabel.Font = Enum.Font.Gotham
+    PlayerListLabel.TextSize = 16
+    PlayerListLabel.Parent = PlayerSelection
+    
+    local PlayerScrollingFrame = Instance.new("ScrollingFrame")
+    PlayerScrollingFrame.Name = "PlayerScrollingFrame"
+    PlayerScrollingFrame.Size = UDim2.new(1, -20, 0, 160)
+    PlayerScrollingFrame.Position = UDim2.new(0, 10, 0, 25)
+    PlayerScrollingFrame.BackgroundColor3 = Color3.fromRGB(30, 70, 30)
+    PlayerScrollingFrame.BorderSizePixel = 0
+    PlayerScrollingFrame.ScrollBarThickness = 8
+    PlayerScrollingFrame.Parent = PlayerSelection
+    
+    local UIListLayout = Instance.new("UIListLayout")
+    UIListLayout.Parent = PlayerScrollingFrame
+    
+    -- Trade window (becomes visible when trade is active)
+    local TradeWindow = Instance.new("Frame")
+    TradeWindow.Name = "TradeWindow"
+    TradeWindow.Size = UDim2.new(1, 0, 1, -40)
+    TradeWindow.Position = UDim2.new(0, 0, 0, 40)
+    TradeWindow.BackgroundColor3 = Color3.fromRGB(50, 110, 50)
+    TradeWindow.BorderSizePixel = 0
+    TradeWindow.Visible = false
+    TradeWindow.Parent = MainFrame
+    
+    local OtherPlayerName = Instance.new("TextLabel")
+    OtherPlayerName.Name = "OtherPlayerName"
+    OtherPlayerName.Size = UDim2.new(0.5, 0, 0, 30)
+    OtherPlayerName.Position = UDim2.new(0, 5, 0, 5)
+    OtherPlayerName.BackgroundTransparency = 1
+    OtherPlayerName.Text = "PlayerName"
+    OtherPlayerName.TextColor3 = Color3.new(1, 1, 1)
+    OtherPlayerName.Font = Enum.Font.GothamBold
+    OtherPlayerName.TextSize = 18
+    OtherPlayerName.Parent = TradeWindow
+    
+    local YourName = Instance.new("TextLabel")
+    YourName.Name = "YourName"
+    YourName.Size = UDim2.new(0.5, 0, 0, 30)
+    YourName.Position = UDim2.new(0.5, 5, 0, 5)
+    YourName.BackgroundTransparency = 1
+    YourName.Text = player.Name
+    YourName.TextColor3 = Color3.new(1, 1, 1)
+    YourName.Font = Enum.Font.GothamBold
+    YourName.TextSize = 18
+    YourName.Parent = TradeWindow
+    
+    -- Inventory displays
+    local function CreateInventoryFrame(anchorPoint)
+        local frame = Instance.new("Frame")
+        frame.Size = UDim2.new(0.45, 0, 0, 150)
+        frame.Position = UDim2.new(anchorPoint.X, 10, 0, 40)
+        frame.AnchorPoint = anchorPoint
+        frame.BackgroundColor3 = Color3.fromRGB(30, 70, 30)
+        frame.BorderSizePixel = 1
+        frame.BorderColor3 = Color3.fromRGB(80, 130, 80)
+        
+        local gridLayout = Instance.new("UIGridLayout")
+        gridLayout.CellPadding = UDim2.new(0, 5, 0, 5)
+        gridLayout.CellSize = UDim2.new(0, 60, 0, 60)
+        gridLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+        gridLayout.Parent = frame
+        
+        return frame
     end
     
-    plotModel.Parent = plot
+    local YourInventory = CreateInventoryFrame(Vector2.new(1, 0))
+    YourInventory.Parent = TradeWindow
     
-    -- Start growth cycle
-    local growthPerStage = plantData.growthTime / plantData.growthStages
-    local growthThread = coroutine.create(function()
-        for stage = 2, plantData.growthStages do
-            wait(growthPerStage)
-            
-            -- Update visual and growth stage
-            if plotModel.Parent then
-                currentStage.Value = stage
-                -- Add logic here to change plant model per stage
-            else
-                break
+    local TheirInventory = CreateInventoryFrame(Vector2.new(0, 0))
+    TheirInventory.Parent = TradeWindow
+    
+    -- Trade items (what you're offering)
+    local YourTradeItems = CreateInventoryFrame(Vector2.new(1, 0))
+    YourTradeItems.Position = UDim2.new(1, -10, 0, 200)
+    YourTradeItems.Size = UDim2.new(0.45, 0, 0, 60)
+    YourTradeItems.Name = "YourTradeItems"
+    YourTradeItems.Parent = TradeWindow
+    
+    -- Their trade items
+    local TheirTradeItems = CreateInventoryFrame(Vector2.new(0, 0))
+    TheirTradeItems.Position = UDim2.new(0, 10, 0, 200)
+    TheirTradeItems.Size = UDim2.new(0.45, 0, 0, 60)
+    TheirTradeItems.Name = "TheirTradeItems"
+    TheirTradeItems.Parent = TradeWindow
+    
+    -- Trade status text
+    local TradeStatus = Instance.new("TextLabel")
+    TradeStatus.Name = "TradeStatus"
+    TradeStatus.Size = UDim2.new(1, -20, 0, 30)
+    TradeStatus.Position = UDim2.new(0, 10, 0, 270)
+    TradeStatus.BackgroundTransparency = 1
+    TradeStatus.Text = "Waiting for response..."
+    TradeStatus.TextColor3 = Color3.new(1, 1, 0)
+    TradeStatus.Font = Enum.Font.Gotham
+    TradeStatus.TextSize = 16
+    TradeStatus.Parent = TradeWindow
+    
+    -- Buttons
+    local ActionButtons = Instance.new("Frame")
+    ActionButtons.Name = "ActionButtons"
+    ActionButtons.Size = UDim2.new(1, 0, 0, 40)
+    ActionButtons.Position = UDim2.new(0, 0, 1, -40)
+    ActionButtons.BackgroundTransparency = 1
+    ActionButtons.Parent = MainFrame
+    
+    local RequestTradeButton = Instance.new("TextButton")
+    RequestTradeButton.Name = "RequestTradeButton"
+    RequestTradeButton.Size = UDim2.new(0.3, 0, 0, 30)
+    RequestTradeButton.Position = UDim2.new(0.35, 0, 0, 5)
+    RequestTradeButton.BackgroundColor3 = Color3.fromRGB(30, 140, 30)
+    RequestTradeButton.BorderSizePixel = 0
+    RequestTradeButton.Text = "Request Trade"
+    RequestTradeButton.TextColor3 = Color3.new(1, 1, 1)
+    RequestTradeButton.Font = Enum.Font.GothamBold
+    RequestTradeButton.TextSize = 16
+    RequestTradeButton.Parent = ActionButtons
+    
+    local CancelTradeButton = Instance.new("TextButton")
+    CancelTradeButton.Name = "CancelTradeButton"
+    CancelTradeButton.Size = UDim2.new(0.3, 0, 0, 30)
+    CancelTradeButton.Position = UDim2.new(0.35, 0, 0, 5)
+    CancelTradeButton.BackgroundColor3 = Color3.fromRGB(140, 30, 30)
+    CancelTradeButton.BorderSizePixel = 0
+    CancelTradeButton.Text = "Cancel"
+    CancelTradeButton.TextColor3 = Color3.new(1, 1, 1)
+    CancelTradeButton.Font = Enum.Font.GothamBold
+    CancelTradeButton.TextSize = 16
+    CancelTradeButton.Visible = false
+    CancelTradeButton.Parent = ActionButtons
+    
+    local AcceptTradeButton = Instance.new("TextButton")
+    AcceptTradeButton.Name = "AcceptTradeButton"
+    AcceptTradeButton.Size = UDim2.new(0.15, 0, 0, 30)
+    AcceptTradeButton.Position = UDim2.new(0.1, 0, 0, 5)
+    AcceptTradeButton.BackgroundColor3 = Color3.fromRGB(30, 140, 30)
+    AcceptTradeButton.BorderSizePixel = 0
+    AcceptTradeButton.Text = "Accept"
+    AcceptTradeButton.TextColor3 = Color3.new(1, 1, 1)
+    AcceptTradeButton.Font = Enum.Font.GothamBold
+    AcceptTradeButton.TextSize = 16
+    AcceptTradeButton.Visible = false
+    AcceptTradeButton.Parent = ActionButtons
+    
+    local DeclineTradeButton = Instance.new("TextButton")
+    DeclineTradeButton.Name = "DeclineTradeButton"
+    DeclineTradeButton.Size = UDim2.new(0.15, 0, 0, 30)
+    DeclineTradeButton.Position = UDim2.new(0.75, 0, 0, 5)
+    DeclineTradeButton.BackgroundColor3 = Color3.fromRGB(140, 30, 30)
+    DeclineTradeButton.BorderSizePixel = 0
+    DeclineTradeButton.Text = "Decline"
+    DeclineTradeButton.TextColor3 = Color3.new(1, 1, 1)
+    DeclineTradeButton.Font = Enum.Font.GothamBold
+    DeclineTradeButton.TextSize = 16
+    DeclineTradeButton.Visible = false
+    DeclineTradeButton.Parent = ActionButtons
+    
+    local ConfirmTradeButton = Instance.new("TextButton")
+    ConfirmTradeButton.Name = "ConfirmTradeButton"
+    ConfirmTradeButton.Size = UDim2.new(0.15, 0, 0, 30)
+    ConfirmTradeButton.Position = UDim2.new(0.35, 0, 0, 5)
+    ConfirmTradeButton.BackgroundColor3 = Color3.fromRGB(30, 140, 30)
+    ConfirmTradeButton.BorderSizePixel = 0
+    ConfirmTradeButton.Text = "Confirm"
+    ConfirmTradeButton.TextColor3 = Color3.new(1, 1, 1)
+    ConfirmTradeButton.Font = Enum.Font.GothamBold
+    ConfirmTradeButton.TextSize = 16
+    ConfirmTradeButton.Visible = false
+    ConfirmTradeButton.Parent = ActionButtons
+    
+    TradeGUI.Parent = player:WaitForChild("PlayerGui")
+    
+    return TradeGUI
+end
+
+-- Server-side trade handler
+local function SetupTradeSystem()
+    local activeTrades = {}
+    
+    RequestTradeEvent.OnServerEvent:Connect(function(plr, targetPlayer)
+        if not Players:GetPlayerByUserId(targetPlayer.UserId) then return end
+        
+        -- Prevent duplicate trade requests
+        for _, trade in pairs(activeTrades) do
+            if (trade.player1 == plr and trade.player2 == targetPlayer) or
+               (trade.player1 == targetPlayer and trade.player2 == plr) then
+                return
             end
         end
         
-        -- When fully grown
-        if plotModel.Parent then
-            -- Change to mature plant model
-            local maturePlant = ReplicatedStorage.PlantAssets:FindFirstChild(seedType.."Mature")
-            if maturePlant then
-                -- Clear existing models
-                for _, child in ipairs(plotModel:GetChildren()) do
-                    if child:IsA("BasePart") or child:IsA("Model") then
-                        child:Destroy()
-                    end
-                end
-                maturePlant:Clone().Parent = plotModel
+        -- Create new trade entry
+        local tradeId = #activeTrades + 1
+        activeTrades[tradeId] = {
+            player1 = plr,
+            player2 = targetPlayer,
+            items1 = {},
+            items2 = {},
+            confirmed1 = false,
+            confirmed2 = false
+        }
+        
+        -- Notify target player
+        RequestTradeEvent:FireClient(targetPlayer, plr)
+    end)
+    
+    AcceptTradeEvent.OnServerEvent:Connect(function(plr, tradeId)
+        local trade = activeTrades[tradeId]
+        if not trade or trade.player2 ~= plr then return end
+        
+        -- Show trade interface to both players
+        UpdateTradeEvent:FireClient(trade.player1, tradeId, trade.player2.Name, {}, {})
+        UpdateTradeEvent:FireClient(trade.player2, tradeId, trade.player1.Name, {}, {})
+        
+        -- Update buttons
+        DeclineTradeEvent:FireClient(trade.player1, true)
+        DeclineTradeEvent:FireClient(trade.player2, true)
+    end)
+    
+    DeclineTradeEvent.OnServerEvent:Connect(function(plr, tradeId)
+        local trade = activeTrades[tradeId]
+        if not trade then return end
+        
+        -- Notify the other player
+        if plr == trade.player1 then
+            DeclineTradeEvent:FireClient(trade.player2, false)
+        else
+            DeclineTradeEvent:FireClient(trade.player1, false)
+        end
+        
+        -- Clean up trade
+        activeTrades[tradeId] = nil
+    end)
+    
+    UpdateTradeEvent.OnServerEvent:Connect(function(plr, tradeId, items)
+        local trade = activeTrades[tradeId]
+        if not trade then return end
+        
+        -- Update trade items
+        if plr == trade.player1 then
+            trade.items1 = items
+            trade.confirmed1 = false
+        else
+            trade.items2 = items
+            trade.confirmed2 = false
+        end
+        
+        -- Update both players' views
+        UpdateTradeEvent:FireClient(trade.player1, tradeId, trade.player2.Name, trade.items1, trade.items2)
+        UpdateTradeEvent:FireClient(trade.player2, tradeId, trade.player1.Name, trade.items2, trade.items1)
+    end)
+    
+    ConfirmTradeEvent.OnServerEvent:Connect(function(plr, tradeId)
+        local trade = activeTrades[tradeId]
+        if not trade then return end
+        
+        -- Mark player as confirmed
+        if plr == trade.player1 then
+            trade.confirmed1 = true
+        else
+            trade.confirmed2 = true
+        end
+        
+        -- Check if both confirmed
+        if trade.confirmed1 and trade.confirmed2 then
+            -- Execute the trade (you'll need to implement inventory management)
+            
+            -- Notify players
+            ConfirmTradeEvent:FireClient(trade.player1, true)
+            ConfirmTradeEvent:FireClient(trade.player2, true)
+            
+            -- Clean up
+            activeTrades[tradeId] = nil
+        else
+            -- Update trade status
+            UpdateTradeEvent:FireClient(trade.player1, tradeId, trade.player2.Name, trade.items1, trade.items2)
+            UpdateTradeEvent:FireClient(trade.player2, tradeId, trade.player1.Name, trade.items2, trade.items1)
+        end
+    end)
+end
+
+-- Client-side trade controller
+local function SetupTradeController(player)
+    local TradeGUI = CreateTradeGUI(player)
+    local MainFrame = TradeGUI:WaitForChild("MainFrame")
+    
+    local currentTradeId = nil
+    local otherPlayer = nil
+    
+    -- Populate player list
+    local function UpdatePlayerList()
+        local PlayerScrollingFrame = MainFrame:WaitForChild("PlayerSelection"):WaitForChild("PlayerScrollingFrame")
+        
+        -- Clear existing buttons
+        for _, child in ipairs(PlayerScrollingFrame:GetChildren()) do
+            if child:IsA("TextButton") then
+                child:Destroy()
             end
+        end
+        
+        -- Add current players (excluding self)
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= player then
+                local PlayerButton = Instance.new("TextButton")
+                PlayerButton.Name = plr.Name
+                PlayerButton.Size = UDim2.new(1, -10, 0, 40)
+                PlayerButton.BackgroundColor3 = Color3.fromRGB(50, 120, 50)
+                PlayerButton.BorderSizePixel = 0
+                PlayerButton.Text = plr.Name
+                PlayerButton.TextColor3 = Color3.new(1, 1, 1)
+                PlayerButton.Font = Enum.Font.Gotham
+                PlayerButton.TextSize = 16
+                PlayerButton.Parent = PlayerScrollingFrame
+                
+                PlayerButton.MouseButton1Click:Connect(function()
+                    MainFrame:WaitForChild("PlayerSelection").Visible = false
+                    MainFrame:WaitForChild("ActionButtons"):WaitForChild("RequestTradeButton").Visible = false
+                    MainFrame:WaitForChild("ActionButtons"):WaitForChild("CancelTradeButton").Visible = true
+                    
+                    -- Show "waiting for response" status
+                    MainFrame:WaitForChild("TradeWindow").Visible = true
+                    MainFrame:WaitForChild("TradeWindow"):WaitForChild("OtherPlayerName").Text = plr.Name
+                    MainFrame:WaitForChild("TradeWindow"):WaitForChild("TradeStatus").Text = "Waiting for response..."
+                    MainFrame:WaitForChild("TradeWindow"):WaitForChild("TradeStatus").TextColor3 = Color3.new(1, 1, 0)
+                    
+                    -- Send trade request
+                    RequestTradeEvent:FireServer(plr)
+                end)
+            end
+        end
+        
+        -- Update scrolling frame size
+        PlayerScrollingFrame.CanvasSize = UDim2.new(0, 0, 0, UIListLayout.AbsoluteContentSize.Y + 10)
+    end
+    
+    -- Initialize player list
+    UpdatePlayerList()
+    Players.PlayerAdded:Connect(UpdatePlayerList)
+    Players.PlayerRemoving:Connect(UpdatePlayerList)
+    
+    -- Handle incoming trade requests
+    RequestTradeEvent.OnClientEvent:Connect(function(requestingPlayer)
+        local offerWindow = Instance.new("Frame")
+        -- You would implement the "accept/decline" popup here
+    end)
+    
+    -- Show trade interface when accepted
+    UpdateTradeEvent.OnClientEvent:Connect(function(tradeId, otherPlayerName, yourItems, theirItems)
+        currentTradeId = tradeId
+        otherPlayer = Players:GetPlayerByName(otherPlayerName)
+        
+        -- Update display
+        MainFrame:WaitForChild("PlayerSelection").Visible = false
+        MainFrame:WaitForChild("TradeWindow").Visible = true
+        MainFrame:WaitForChild("TradeWindow"):WaitForChild("OtherPlayerName").Text = otherPlayerName
+        
+        MainFrame:WaitForChild("ActionButtons"):WaitForChild("RequestTradeButton").Visible = false
+        MainFrame:WaitForChild("ActionButtons"):WaitForChild("CancelTradeButton").Visible = true
+        MainFrame:WaitForChild("ActionButtons"):WaitForChild("AcceptTradeButton").Visible = false
+        MainFrame:WaitForChild("ActionButtons"):WaitForChild("DeclineTradeButton").Visible = false
+        MainFrame:WaitForChild("ActionButtons"):WaitForChild("ConfirmTradeButton").Visible = true
+        
+        -- Update items display (you would implement this)
+        -- Clear existing items first
+        -- Then populate with the items from yourItems and theirItems
+    end)
+    
+    -- Button handlers
+    MainFrame:WaitForChild("ActionButtons"):WaitForChild("CancelTradeButton").MouseButton1Click:Connect(function()
+        if currentTradeId then
+            DeclineTradeEvent:FireServer(currentTradeId)
+        end
+        ResetTradeGUI()
+    end)
+    
+    MainFrame:WaitForChild("ActionButtons"):WaitForChild("ConfirmTradeButton").MouseButton1Click:Connect(function()
+        if currentTradeId then
+            ConfirmTradeEvent:FireServer(currentTradeId)
         end
     end)
     
-    coroutine.resume(growthThread)
-    
-    return plotModel
-end
-
--- Function to harvest a plant
-function PlantModule.HarvestPlant(plot, player)
-    local plant = plot:FindFirstChild("GrowingPlant")
-    if not plant then return end
-    
-    local plantType = plant:FindFirstChild("PlantType")
-    local currentStage = plant:FindFirstChild("CurrentStage")
-    
-    if plantType and currentStage then
-        local plantData = PlantModule.PlantTypes[plantType.Value]
-        if currentStage.Value >= plantData.growthStages then
-            -- Plant is fully grown and can be harvested
-            local yield = math.random(plantData.yield[1], plantData.yield[2])
-            
-            -- Add items to player's inventory
-            -- You would need to implement your inventory system here
-            
-            -- Clean up plant
-            plant:Destroy()
-            
-            return yield
-        end
+    local function ResetTradeGUI()
+        currentTradeId = nil
+        otherPlayer = nil
+        
+        MainFrame:WaitForChild("PlayerSelection").Visible = true
+        MainFrame:WaitForChild("TradeWindow").Visible = false
+        
+        MainFrame:WaitForChild("ActionButtons"):WaitForChild("RequestTradeButton").Visible = true
+        MainFrame:WaitForChild("ActionButtons"):WaitForChild("CancelTradeButton").Visible = false
+        MainFrame:WaitForChild("ActionButtons"):WaitForChild("AcceptTradeButton").Visible = false
+        MainFrame:WaitForChild("ActionButtons"):WaitForChild("DeclineTradeButton").Visible = false
+        MainFrame:WaitForChild("ActionButtons"):WaitForChild("ConfirmTradeButton").Visible = false
+        
+        UpdatePlayerList()
     end
-    
-    return nil
 end
 
-return PlantModule
+-- Initialize the system
+SetupTradeSystem()
+
+-- Setup GUI for each player
+Players.PlayerAdded:Connect(function(player)
+    player.CharacterAdded:Connect(function()
+        SetupTradeController(player)
+    end)
+end)
+
+-- For existing players in case of hotswap
+for _, player in ipairs(Players:GetPlayers()) do
+    player.CharacterAdded:Connect(function()
+        SetupTradeController(player)
+    end)
+end
