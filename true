@@ -1,0 +1,113 @@
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local PlantModule = {}
+
+-- Plant types with their growth times and rewards
+PlantModule.PlantTypes = {
+    Carrot = {
+        growthStages = 4,
+        growthTime = 30,  -- seconds
+        yield = {1, 3}    -- min and max yield
+    },
+    Tomato = {
+        growthStages = 5,
+        growthTime = 45,
+        yield = {1, 2}
+    },
+    Sunflower = {
+        growthStages = 6,
+        growthTime = 60,
+        yield = {1, 1}
+    }
+}
+
+-- Function to plant a seed
+function PlantModule.PlantSeed(plot, seedType, player)
+    if not PlantModule.PlantTypes[seedType] then return end
+    
+    local plantData = PlantModule.PlantTypes[seedType]
+    local plotModel = Instance.new("Model")
+    plotModel.Name = "GrowingPlant"
+    
+    local currentStage = Instance.new("IntValue")
+    currentStage.Name = "CurrentStage"
+    currentStage.Value = 1
+    currentStage.Parent = plotModel
+    
+    local plantType = Instance.new("StringValue")
+    plantType.Name = "PlantType"
+    plantType.Value = seedType
+    plantType.Parent = plotModel
+    
+    -- Clone the seedling model
+    local seedling = ReplicatedStorage.PlantAssets:FindFirstChild(seedType.."Seedling")
+    if seedling then
+        seedling:Clone().Parent = plotModel
+    end
+    
+    plotModel.Parent = plot
+    
+    -- Start growth cycle
+    local growthPerStage = plantData.growthTime / plantData.growthStages
+    local growthThread = coroutine.create(function()
+        for stage = 2, plantData.growthStages do
+            wait(growthPerStage)
+            
+            -- Update visual and growth stage
+            if plotModel.Parent then
+                currentStage.Value = stage
+                -- Add logic here to change plant model per stage
+            else
+                break
+            end
+        end
+        
+        -- When fully grown
+        if plotModel.Parent then
+            -- Change to mature plant model
+            local maturePlant = ReplicatedStorage.PlantAssets:FindFirstChild(seedType.."Mature")
+            if maturePlant then
+                -- Clear existing models
+                for _, child in ipairs(plotModel:GetChildren()) do
+                    if child:IsA("BasePart") or child:IsA("Model") then
+                        child:Destroy()
+                    end
+                end
+                maturePlant:Clone().Parent = plotModel
+            end
+        end
+    end)
+    
+    coroutine.resume(growthThread)
+    
+    return plotModel
+end
+
+-- Function to harvest a plant
+function PlantModule.HarvestPlant(plot, player)
+    local plant = plot:FindFirstChild("GrowingPlant")
+    if not plant then return end
+    
+    local plantType = plant:FindFirstChild("PlantType")
+    local currentStage = plant:FindFirstChild("CurrentStage")
+    
+    if plantType and currentStage then
+        local plantData = PlantModule.PlantTypes[plantType.Value]
+        if currentStage.Value >= plantData.growthStages then
+            -- Plant is fully grown and can be harvested
+            local yield = math.random(plantData.yield[1], plantData.yield[2])
+            
+            -- Add items to player's inventory
+            -- You would need to implement your inventory system here
+            
+            -- Clean up plant
+            plant:Destroy()
+            
+            return yield
+        end
+    end
+    
+    return nil
+end
+
+return PlantModule
